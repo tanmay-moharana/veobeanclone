@@ -1,11 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 
 import { ExercisePlayer } from "@/components/player/ExercisePlayer";
 import { WritingPlayer } from "@/components/player/WritingPlayer";
 import { certs, getCert, getSection } from "@/lib/exam/catalog";
 import { toPublicSection } from "@/lib/exam/grade";
+
+// Content is static, so the whole route can be. This also makes an unknown
+// section render completely (including notFound()) before the response is
+// sent, so it returns a real 404 instead of a 200 App Shell.
+export const ensureStatic = "navigation";
 
 export function generateStaticParams() {
   return certs.flatMap((c) => c.sections.map((s) => ({ cert: c.slug, section: s.sectionSlug })));
@@ -17,8 +23,34 @@ export async function generateMetadata(props: PageProps<"/practice/[cert]/[secti
   return s ? { title: `${getCert(cert)?.name} – ${s.title}`, description: s.description } : {};
 }
 
-export default async function PracticePage(props: PageProps<"/practice/[cert]/[section]">) {
-  const { cert: certSlug, section: sectionSlug } = await props.params;
+type Params = PageProps<"/practice/[cert]/[section]">["params"];
+
+// The App Shell is shared by every section, so params are read inside
+// <Suspense>: a click shows the placeholder at once instead of blocking.
+export default function PracticePage(props: PageProps<"/practice/[cert]/[section]">) {
+  return (
+    <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-12">
+      <Suspense fallback={<PracticeSkeleton />}>
+        <PracticeContent params={props.params} />
+      </Suspense>
+    </main>
+  );
+}
+
+function PracticeSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading section" className="animate-pulse">
+      <div className="mb-6 h-4 w-56 rounded bg-border" />
+      <div className="mb-3 h-6 w-32 rounded-full bg-primary-soft" />
+      <div className="h-9 w-2/3 rounded bg-border" />
+      <div className="mt-4 h-4 w-full rounded bg-border" />
+      <div className="mt-8 h-64 rounded-xl border border-border bg-surface" />
+    </div>
+  );
+}
+
+async function PracticeContent({ params }: { params: Params }) {
+  const { cert: certSlug, section: sectionSlug } = await params;
   const cert = getCert(certSlug);
   const section = getSection(certSlug, sectionSlug);
   if (!cert || !section) notFound();
@@ -26,7 +58,7 @@ export default async function PracticePage(props: PageProps<"/practice/[cert]/[s
   const publicSection = toPublicSection(section);
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-12">
+    <>
       <nav className="mb-6 text-sm text-muted">
         <Link href="/practice" className="hover:text-primary">
           Practice
@@ -49,6 +81,6 @@ export default async function PracticePage(props: PageProps<"/practice/[cert]/[s
           <WritingPlayer section={publicSection} />
         )}
       </div>
-    </main>
+    </>
   );
 }
